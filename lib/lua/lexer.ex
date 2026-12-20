@@ -105,18 +105,10 @@ defmodule Lua.Lexer do
     do_tokenize(rest, acc, src, line, line_start, offset + 1)
   end
 
-  # Newline (LF)
-  defp do_tokenize(<<?\n, rest::binary>>, acc, src, line, _line_start, offset) do
-    do_tokenize(rest, acc, src, line + 1, offset + 1, offset + 1)
-  end
-
-  # Carriage return (CR, or CRLF)
-  defp do_tokenize(<<?\r, ?\n, rest::binary>>, acc, src, line, _line_start, offset) do
-    do_tokenize(rest, acc, src, line + 1, offset + 2, offset + 2)
-  end
-
-  defp do_tokenize(<<?\r, rest::binary>>, acc, src, line, _line_start, offset) do
-    do_tokenize(rest, acc, src, line + 1, offset + 1, offset + 1)
+  # Line break: LF, CR, CRLF and LFCR each count as one line.
+  defp do_tokenize(<<c, _::binary>> = input, acc, src, line, line_start, offset) when c in [?\n, ?\r] do
+    {rest, line, line_start, offset} = drop_leading_newline(input, line, line_start, offset)
+    do_tokenize(rest, acc, src, line, line_start, offset)
   end
 
   # Comments: single-line (--) or multi-line (--[[ ... ]] or --[=[ ... ]=] etc.)
@@ -334,19 +326,12 @@ defmodule Lua.Lexer do
   # (or end of input) and is always a verbatim slice of the source. The start
   # position is built eagerly by the caller — multibyte codepoints in the body
   # shift `line_start`, so it can't be reconstructed after scanning.
-  defp scan_single_line_comment(<<?\n, rest::binary>>, acc, src, line, _line_start, offset, text_start, start_pos) do
+  # The line break is left for do_tokenize/6, which counts LF, CR, CRLF and
+  # LFCR as one line.
+  defp scan_single_line_comment(<<c, _::binary>> = input, acc, src, line, line_start, offset, text_start, start_pos)
+       when c in [?\n, ?\r] do
     token = single_comment(src, text_start, offset, start_pos)
-    do_tokenize(rest, [token | acc], src, line + 1, offset + 1, offset + 1)
-  end
-
-  defp scan_single_line_comment(<<?\r, ?\n, rest::binary>>, acc, src, line, _line_start, offset, text_start, start_pos) do
-    token = single_comment(src, text_start, offset, start_pos)
-    do_tokenize(rest, [token | acc], src, line + 1, offset + 2, offset + 2)
-  end
-
-  defp scan_single_line_comment(<<?\r, rest::binary>>, acc, src, line, _line_start, offset, text_start, start_pos) do
-    token = single_comment(src, text_start, offset, start_pos)
-    do_tokenize(rest, [token | acc], src, line + 1, offset + 1, offset + 1)
+    do_tokenize(input, [token | acc], src, line, line_start, offset)
   end
 
   defp scan_single_line_comment(<<>>, acc, src, line, line_start, offset, text_start, start_pos) do
@@ -496,7 +481,8 @@ defmodule Lua.Lexer do
     {value, digits, remaining} = read_decimal_escape(d1 - ?0, 1, rest)
 
     if value > 255 do
-      {:error, {:invalid_escape, position(line, line_start, offset)}}
+      near = decimal_escape_near(src, quote, chunk, chunks, offset, digits, remaining)
+      {:error, {:decimal_escape_too_large, position(line, line_start, offset), near}}
     else
       chunks = [<<value>> | flush_chunk(src, chunk, offset, chunks)]
       offset = offset + 1 + digits
@@ -569,6 +555,18 @@ defmodule Lua.Lexer do
   # Close the current verbatim span before a rewritten one is appended.
   defp flush_chunk(_src, chunk, offset, chunks) when chunk == offset, do: chunks
   defp flush_chunk(src, chunk, offset, chunks), do: [binary_part(src, chunk, offset - chunk) | chunks]
+
+  # Text PUC-Lua quotes after "near" for an oversized \ddd escape: the opening
+  # quote, the string decoded so far, the escape's digits and the byte after them.
+  defp decimal_escape_near(src, quote, chunk, chunks, offset, digits, remaining) do
+    prefix = chunked_text(src, chunk, offset, chunks)
+    escape = binary_part(src, offset, 1 + digits)
+
+    case remaining do
+      <<next, _::binary>> -> <<quote, prefix::binary, escape::binary, next>>
+      <<>> -> <<quote, prefix::binary, escape::binary>>
+    end
+  end
 
   # Read up to two more decimal digits for a \ddd escape
   defp read_decimal_escape(value, digits, <<d, rest::binary>>) when d in ?0..?9 and digits < 3 do
@@ -647,12 +645,9 @@ defmodule Lua.Lexer do
     skip_string_whitespace(rest, line, line_start, offset + 1)
   end
 
-  defp skip_string_whitespace(<<?\r, ?\n, rest::binary>>, line, _line_start, offset) do
-    skip_string_whitespace(rest, line + 1, offset + 2, offset + 2)
-  end
-
-  defp skip_string_whitespace(<<c, rest::binary>>, line, _line_start, offset) when c in [?\n, ?\r] do
-    skip_string_whitespace(rest, line + 1, offset + 1, offset + 1)
+  defp skip_string_whitespace(<<c, _::binary>> = input, line, line_start, offset) when c in [?\n, ?\r] do
+    {rest, line, line_start, offset} = drop_leading_newline(input, line, line_start, offset)
+    skip_string_whitespace(rest, line, line_start, offset)
   end
 
   defp skip_string_whitespace(rest, line, line_start, offset) do

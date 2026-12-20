@@ -876,7 +876,7 @@ defmodule Lua.LexerTest do
       # Greedy up to 3 digits when they all fit in a byte (102 == 'f')
       assert {:ok, [{:string, <<102>>, _}, {:eof, _}]} = Lexer.tokenize(~s("\\102"))
       assert {:ok, [{:string, <<255, ?6>>, _}, {:eof, _}]} = Lexer.tokenize(~s("\\2556"))
-      assert {:error, {:invalid_escape, %{column: 2}}} = Lexer.tokenize(~s("\\256"))
+      assert {:error, {:decimal_escape_too_large, %{column: 2}, ~s("\\256")}} = Lexer.tokenize(~s("\\256"))
       # \\10x — third char isn't a digit, only \\10 is consumed
       assert {:ok, [{:string, <<10, ?x>>, _}, {:eof, _}]} = Lexer.tokenize(~s("\\10x"))
     end
