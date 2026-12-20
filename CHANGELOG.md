@@ -77,6 +77,12 @@ is in the [`1.0.0-rc.0`](#100-rc0---2026-05-26) entry below.
   `Lua.decode_list!/2`.
 
 ### Fixed
+- A generic `for` whose only expression is not a call, such as `for _ in it do`
+  with `it` a local, an upvalue, a parameter, a table field or a function
+  literal, now calls that value as the iterator with nil state and control
+  values. It used to call whatever the register beside it held, so it raised
+  `attempt to call a nil value`, most visibly inside a recursive local function
+  iterating over itself, or ran the wrong function.
 - The parser no longer applies a call, index or method call to a literal, table
   constructor, function expression, vararg or operator expression. Only a
   variable, a call or a parenthesised expression takes a suffix, as in Lua 5.3
