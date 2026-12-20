@@ -171,7 +171,15 @@ defmodule Lua.VM.Stdlib do
 
     output = strings |> Enum.reverse() |> Enum.intersperse("\t")
     state = Limits.charge!(state, IO.iodata_length(output))
-    IO.puts(output)
+
+    # A byte-oriented Lua operation can split a UTF-8 character. Keep valid
+    # text on the Unicode path so the device doesn't encode it a second time.
+    if Enum.all?(strings, &String.valid?/1) do
+      IO.puts(output)
+    else
+      IO.binwrite([output, "\n"])
+    end
+
     {[], state}
   end
 

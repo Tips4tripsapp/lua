@@ -1359,6 +1359,24 @@ defmodule Lua.Compiler.IntegrationTest do
       assert {:ok, [255], _state} = VM.execute(proto, state)
     end
 
+    test "print() writes Lua strings byte for byte on a binary device" do
+      output =
+        ExUnit.CaptureIO.capture_io([encoding: :latin1], fn ->
+          Lua.eval!(~s|print(("日本"):gsub("^.", "X"))|)
+        end)
+
+      assert output == <<"X", 0x97, 0xA5, "本\t1\n">>
+    end
+
+    test "print() preserves UTF-8 on the default text device" do
+      output =
+        ExUnit.CaptureIO.capture_io(fn ->
+          Lua.eval!(~s|print("日本") print(string.char(255))|)
+        end)
+
+      assert output == "日本\nÿ\n"
+    end
+
     test "print() outputs to console", %{state: state} do
       code = ~s[print("hello", "world")]
 
