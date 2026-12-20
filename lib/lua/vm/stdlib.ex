@@ -126,6 +126,11 @@ defmodule Lua.VM.Stdlib do
   # tonumber(v [, base]) — converts a string to a number
   defp lua_tonumber([], _state), do: raise(ArgumentError.value_expected("tonumber", 1))
 
+  defp lua_tonumber([value | base], state) when is_binary(value) do
+    state = Limits.charge!(state, byte_size(value))
+    {[tonumber(value, base)], state}
+  end
+
   defp lua_tonumber([value | base], state), do: {[tonumber(value, base)], state}
 
   defp tonumber(value, []), do: to_number_or_nil(value)
@@ -164,7 +169,9 @@ defmodule Lua.VM.Stdlib do
         {[str | acc], size, st}
       end)
 
-    strings |> Enum.reverse() |> Enum.intersperse("\t") |> IO.puts()
+    output = strings |> Enum.reverse() |> Enum.intersperse("\t")
+    state = Limits.charge!(state, IO.iodata_length(output))
+    IO.puts(output)
     {[], state}
   end
 
@@ -416,14 +423,17 @@ defmodule Lua.VM.Stdlib do
   # select(index, ...) — returns arguments starting from index
   # select('#', ...) — returns count of arguments
   defp lua_select(["#" | args], state) do
-    {[length(args)], state}
+    count = length(args)
+    {[count], Limits.charge!(state, count)}
   end
 
   defp lua_select([index | args], state) when is_integer(index) and index > 0 do
+    state = Limits.charge_elements!(state, args)
     {Enum.drop(args, index - 1), state}
   end
 
   defp lua_select([index | args], state) when is_integer(index) and index < 0 and -index <= length(args) do
+    state = Limits.charge_elements!(state, args)
     {Enum.take(args, index), state}
   end
 
@@ -545,6 +555,8 @@ defmodule Lua.VM.Stdlib do
   end
 
   defp compile_loaded_chunk(source, env, state) do
+    state = Limits.charge!(state, byte_size(source))
+
     case Lua.Parser.parse(source) do
       {:ok, ast} ->
         # Compiler currently never returns errors, always succeeds — see

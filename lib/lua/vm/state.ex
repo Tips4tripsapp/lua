@@ -46,6 +46,7 @@ defmodule Lua.VM.State do
             # higher of the two is live (see `stamp_tally/2`). Never written
             # per opcode.
             instruction_count: 0,
+            max_table_elements: Limits.max_element_count(),
             # `true` while Lua code is running on this state (set by
             # `Lua.VM.execute/3` and by a top-level `Lua.call_function/3`).
             # A host callback re-entering Lua sees it and keeps charging the
@@ -85,6 +86,7 @@ defmodule Lua.VM.State do
           max_decode_nodes: pos_integer() | :infinity,
           max_instructions: pos_integer() | :infinity,
           instruction_count: non_neg_integer(),
+          max_table_elements: pos_integer() | :infinity,
           running: boolean(),
           metatables: map(),
           upvalue_cells: map(),

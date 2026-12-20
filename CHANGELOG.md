@@ -50,6 +50,10 @@ is in the [`1.0.0-rc.0`](#100-rc0---2026-05-26) entry below.
 ## [Unreleased]
 
 ### Added
+- `Lua.new/1` option `:max_table_elements` caps the elements one stdlib call
+  may produce or walk, now also for `string.byte`, `string.unpack`,
+  `utf8.codepoint` and `table.insert`/`remove`. It is on by default; see the
+  breaking default under "Changed".
 - `Lua.new/1` option `:max_decode_nodes` caps the expanded size of a decoded
   result. It is on by default (5,000,000); see the breaking default under
   "Changed".
@@ -59,6 +63,21 @@ is in the [`1.0.0-rc.0`](#100-rc0---2026-05-26) entry below.
 
 ### Changed
 
+- **Breaking default: the element cap is now 1,000,000, was a fixed
+  10,000,000.** With default options these calls now raise on a list of more
+  than 1,000,000 elements, where they used to succeed up to 10,000,000:
+  `table.concat` and `table.move` ("range too large"), the shift in
+  `table.insert` and `table.remove` ("range too large"), and `table.sort`
+  ("array too big", with or without a comparator). `table.unpack` raises "too
+  many results to unpack" at the same limit. The cap is on by default because
+  most hosts run untrusted scripts. A host that works on larger lists raises
+  it with `Lua.new(max_table_elements: 10_000_000)`, or removes it with
+  `Lua.new(max_table_elements: :infinity)`.
+- Pattern matching and stdlib calls whose work grows with their input are
+  charged to `:max_instructions`, one instruction per 16 units of work, so a
+  backtracking pattern raises `"instruction budget exceeded"` instead of
+  running for minutes.
+- `string.gmatch` matches lazily, one match per iteration.
 - **Breaking default: decoding a result of more than 5,000,000 nodes now
   raises.** With default options, `Lua.eval!/3`, `Lua.decode!/2` and
   `Lua.decode_list!/2` raise a `Lua.RuntimeException` ("decoded value exceeds
@@ -122,6 +141,11 @@ is in the [`1.0.0-rc.0`](#100-rc0---2026-05-26) entry below.
   metamethods, `__call`, `Lua.call_function/3`), so recursion through them
   raises `"stack overflow"` instead of exhausting the host.
 - A `__call` chain through callable tables is hop-limited like `__index`.
+- `table.sort` with a comparator calls it O(n log n) times, not O(n²).
+- Passing many values through a call (`table.unpack`, `...`) is linear, not
+  quadratic.
+- Patterns raise `"too many captures"` past 32 captures and
+  `"pattern too complex"` past 200 nested backtracks, as in PUC-Lua.
 - A top-level `Lua.call_function/3` or `call_function!/3` starts from a fresh
   `:max_instructions` budget, like `Lua.eval!/2`, so a host that keeps one
   `%Lua{}` can call it any number of times. A call made from a host function
