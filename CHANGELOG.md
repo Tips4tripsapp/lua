@@ -73,6 +73,20 @@ is in the [`1.0.0-rc.0`](#100-rc0---2026-05-26) entry below.
   past the ceiling in a single allocation. Each raises the same catchable
   `"resulting string too large"` error as `string.rep` and `..`, before the
   result is built (#425).
+- Long numerals convert in linear time. A long integer literal made
+  `Lua.parse_chunk/1` raise `ArithmeticError`, and `tonumber`, string
+  arithmetic and `string.pack` did quadratic bignum work before failing.
+- Malformed hexadecimal numerals (`0x.`, `0x1p`) are a "Malformed number"
+  parse error instead of evaluating to `0.0` or `1.0`, and hexadecimal floats
+  are correctly rounded.
+- Numerals past the double range are `math.huge` instead of failing: the
+  literal `1e400` is `math.huge` (it was a compile error) and
+  `tonumber("1e400")` is `math.huge` (it was `nil`).
+- `tonumber("--1")` and `tonumber("--5", 10)` return `nil`, as Lua does. They
+  were accepted and returned `1` and `5`.
+- `string.pack` accepts any numeral string for an integer argument, such as
+  `" 0x10 "` or `"1e2"`. It previously accepted only a decimal integer string
+  and raised `bad argument (number expected)` for the rest.
 - Multiple assignment to locals and parameters now evaluates every value
   before assigning any, as Lua 5.3 §3.3.3 requires. A value that read a local
   assigned earlier in the same statement saw the new value, so a swap
