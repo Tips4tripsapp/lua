@@ -398,8 +398,10 @@ defmodule Lua.Lexer do
     end
   end
 
-  defp scan_multiline_comment(<<?\n, rest::binary>>, acc, src, line, _line_start, offset, text_start, start_pos, level) do
-    scan_multiline_comment(rest, acc, src, line + 1, offset + 1, offset + 1, text_start, start_pos, level)
+  defp scan_multiline_comment(<<c, _::binary>> = input, acc, src, line, line_start, offset, text_start, start_pos, level)
+       when c in [?\r, ?\n] do
+    {rest, line, line_start, offset} = drop_leading_newline(input, line, line_start, offset)
+    scan_multiline_comment(rest, acc, src, line, line_start, offset, text_start, start_pos, level)
   end
 
   defp scan_multiline_comment(<<>>, _acc, _src, line, line_start, offset, _text_start, _start_pos, _level) do
@@ -488,14 +490,18 @@ defmodule Lua.Lexer do
     end
   end
 
-  # \ddd decimal escape: 1-3 decimal digits. read_decimal_escape/3 stops
-  # before a digit would push the value past 255, so it always fits in a byte.
+  # \ddd decimal escape consumes up to three digits before checking the byte range.
   defp scan_string(<<?\\, d1, rest::binary>>, acc, src, line, line_start, offset, chunk, chunks, start_pos, quote)
        when d1 in ?0..?9 do
     {value, digits, remaining} = read_decimal_escape(d1 - ?0, 1, rest)
-    chunks = [<<value>> | flush_chunk(src, chunk, offset, chunks)]
-    offset = offset + 1 + digits
-    scan_string(remaining, acc, src, line, line_start, offset, offset, chunks, start_pos, quote)
+
+    if value > 255 do
+      {:error, {:invalid_escape, position(line, line_start, offset)}}
+    else
+      chunks = [<<value>> | flush_chunk(src, chunk, offset, chunks)]
+      offset = offset + 1 + digits
+      scan_string(remaining, acc, src, line, line_start, offset, offset, chunks, start_pos, quote)
+    end
   end
 
   # \<newline> line continuation: a backslash before a real end-of-line yields a
@@ -528,7 +534,8 @@ defmodule Lua.Lexer do
     end
   end
 
-  defp scan_string(<<?\n, _rest::binary>>, _acc, _src, line, line_start, offset, _chunk, _chunks, _start_pos, _quote) do
+  defp scan_string(<<c, _rest::binary>>, _acc, _src, line, line_start, offset, _chunk, _chunks, _start_pos, _quote)
+       when c in [?\n, ?\r] do
     {:error, {:unclosed_string, position(line, line_start, offset)}}
   end
 
@@ -565,13 +572,7 @@ defmodule Lua.Lexer do
 
   # Read up to two more decimal digits for a \ddd escape
   defp read_decimal_escape(value, digits, <<d, rest::binary>>) when d in ?0..?9 and digits < 3 do
-    next = value * 10 + (d - ?0)
-
-    if next > 255 do
-      {value, digits, <<d, rest::binary>>}
-    else
-      read_decimal_escape(next, digits + 1, rest)
-    end
+    read_decimal_escape(value * 10 + (d - ?0), digits + 1, rest)
   end
 
   defp read_decimal_escape(value, digits, rest), do: {value, digits, rest}
