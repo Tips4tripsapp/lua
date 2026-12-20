@@ -69,6 +69,8 @@ is in the [`1.0.0-rc.0`](#100-rc0---2026-05-26) entry below.
   past the ceiling in a single allocation. Each raises the same catchable
   `"resulting string too large"` error as `string.rep` and `..`, before the
   result is built (#425).
+- `math.random` and `math.randomseed` use a generator kept in the VM state, so
+  a script can no longer reseed or draw from the host process's `:rand` state.
 - A local captured by a closure no longer goes stale when it is written inside
   a `for`, `while`, `repeat` or `goto` loop before the closure is created: the
   write now reaches the closure's cell, so the closure reads the new value like
