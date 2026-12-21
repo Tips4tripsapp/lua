@@ -109,6 +109,15 @@ is in the [`1.0.0-rc.0`](#100-rc0---2026-05-26) entry below.
   as one line break everywhere: in code, after a `--` comment, after `\z` in a
   string and inside long comments (which missed a lone CR). The error line now
   matches `luac`.
+- `print` no longer crashes on a string that is not valid UTF-8, for example
+  `print(string.char(255))` or a `string.gsub` that splits a multi-byte
+  character. On a byte (latin1) output device it writes the string's bytes
+  exactly as Lua does, which also fixes `print("日本")` raising there and
+  `print("é")` writing `e9` instead of `c3 a9`. A Unicode device (the usual
+  stdout, `capture_io`) cannot take an invalid byte, so each run of invalid
+  bytes is written as the Latin-1 characters with those byte values
+  (`string.char(255)` prints `ÿ`, not byte `ff`); valid UTF-8 in the same call
+  is written unchanged and a line is still written in one request.
 - **Behavior change: `...` outside a vararg function is now a syntax error.**
   Source such as `local function f() return select('#', ...) end` used to
   compile, and `f()` saw no varargs. It now fails to compile with `cannot use

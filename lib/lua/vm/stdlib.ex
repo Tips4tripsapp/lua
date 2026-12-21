@@ -171,8 +171,55 @@ defmodule Lua.VM.Stdlib do
 
     output = strings |> Enum.reverse() |> Enum.intersperse("\t")
     state = Limits.charge!(state, IO.iodata_length(output))
-    IO.puts(output)
+
+    write_print_line(output)
+
     {[], state}
+  end
+
+  # Lua strings are byte strings and a byte-oriented operation can leave
+  # bytes that are not valid UTF-8, so what reaches the device depends on what
+  # the device can take:
+  #
+  #   * ASCII-only text is identical on every device and is written as is.
+  #   * A latin1 (byte) device takes any bytes unchanged, so the line is
+  #     written exactly as Lua would write it.
+  #   * A Unicode device cannot take an invalid byte at all (the io protocol
+  #     rejects it, and sending it as latin1 makes the device encode it as two
+  #     bytes). Valid UTF-8 is written unchanged; each run of invalid bytes
+  #     is written as the Latin-1 characters with those byte values, so the
+  #     result is deterministic and the valid text around it is untouched.
+  #
+  # The line goes out in one request so concurrent writers cannot split it.
+  defp write_print_line(output) do
+    line = IO.iodata_to_binary([output, "\n"])
+
+    cond do
+      ascii_only?(line) -> IO.write(line)
+      byte_device?() -> IO.binwrite(line)
+      true -> IO.write(valid_text(line))
+    end
+  end
+
+  defp ascii_only?(<<>>), do: true
+  defp ascii_only?(<<byte, rest::binary>>) when byte < 128, do: ascii_only?(rest)
+  defp ascii_only?(_), do: false
+
+  # A device that does not answer (or has no encoding option) is treated as a
+  # Unicode text device, the default for stdout, `capture_io` and releases.
+  defp byte_device? do
+    case :io.getopts() do
+      opts when is_list(opts) -> Keyword.get(opts, :encoding) == :latin1
+      _ -> false
+    end
+  end
+
+  defp valid_text(line) do
+    line
+    |> String.chunk(:valid)
+    |> Enum.map(fn chunk ->
+      if String.valid?(chunk), do: chunk, else: :unicode.characters_to_binary(chunk, :latin1)
+    end)
   end
 
   # error(message [, level]) — raises a Lua runtime error.
