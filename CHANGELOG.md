@@ -105,6 +105,15 @@ is in the [`1.0.0-rc.0`](#100-rc0---2026-05-26) entry below.
   bytes is written as the Latin-1 characters with those byte values
   (`string.char(255)` prints `ÿ`, not byte `ff`); valid UTF-8 in the same call
   is written unchanged and a line is still written in one request.
+- **Behavior change: `...` outside a vararg function is now a syntax error.**
+  Source such as `local function f() return select('#', ...) end` used to
+  compile, and `f()` saw no varargs. It now fails to compile with `cannot use
+  '...' outside a vararg function near '...'` and the line of the `...`, as in
+  PUC-Lua, so `Lua.eval!/3` raises a `Lua.CompilerException`, `Lua.parse_chunk/1`
+  returns it, and `load` returns `nil` plus the message. Only the main chunk
+  and a function whose parameter list ends in `...` may use it, and a nested
+  function without `...` cannot use its parent's. Declare the function with
+  `...` as its last parameter, or pass the values in as arguments.
 - A host function that a running script calls can no longer refresh the script's
   `:max_instructions` budget by calling `Lua.eval!/2` (or evaluating a loaded chunk)
   on the same state. The nested evaluation is charged to the running budget; a
